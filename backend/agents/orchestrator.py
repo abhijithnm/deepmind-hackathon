@@ -22,6 +22,7 @@ from simulator.logs import FakeLogStore
 from simulator.deploys import FakeDeployHistory
 from simulator.fixer import FixExecutor
 from agents.client import AgentClient
+from notifications import send_escalation_email
 from events import (
     SSEEvent, EventType, AgentRole,
     incident_created, agent_activated, agent_thinking,
@@ -37,6 +38,7 @@ class IncidentState(str, Enum):
     DIAGNOSING = "diagnosing"
     REMEDIATING = "remediating"
     VERIFYING = "verifying"
+    AWAITING_APPROVAL = "awaiting_approval"
     RESOLVED = "resolved"
     ESCALATED = "escalated"
 
@@ -60,6 +62,7 @@ class Incident:
     resolved_at: Optional[float] = None
     post_mortem: Optional[dict] = None
     escalation_summary: Optional[dict] = None
+    approval_event: Optional[asyncio.Event] = None
 
     def to_dict(self) -> dict:
         return {
@@ -155,6 +158,7 @@ class IncidentOrchestrator:
             id=incident_id,
             service=service_name,
             anomaly=target_anomaly,
+            approval_event=asyncio.Event(),
         )
 
         await self.emit(incident_created(incident_id, service_name, target_anomaly))
@@ -187,7 +191,7 @@ class IncidentOrchestrator:
                 incident.state = IncidentState.REMEDIATING
 
                 await self._run_remediator()
-
+                
                 incident.state = IncidentState.VERIFYING
                 success = await self._run_executor()
 
@@ -219,6 +223,13 @@ class IncidentOrchestrator:
             await self.emit(system_message(
                 f"Incident {incident.id} ESCALATED. {incident.attempt} fix attempts failed. "
                 f"Human intervention required.",
+                incident.id,
+            ))
+            
+            # Trigger email notification
+            asyncio.create_task(send_escalation_email(incident.escalation_summary))
+            await self.emit(system_message(
+                f"Escalation email notification dispatched.",
                 incident.id,
             ))
 
@@ -482,3 +493,11 @@ class IncidentOrchestrator:
                 self._event_queue.get_nowait()
             except asyncio.QueueEmpty:
                 break
+                
+    def approve_fix(self, incident_id: str) -> bool:
+        """Approve a pending high-risk fix."""
+        if self.active_incident and self.active_incident.id == incident_id:
+            if self.active_incident.state == IncidentState.AWAITING_APPROVAL:
+                self.active_incident.approval_event.set()
+                return True
+        return False

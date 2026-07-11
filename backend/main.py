@@ -236,6 +236,19 @@ async def reset_system():
     orchestrator.reset()
     return {"status": "reset", "message": "All services reset to healthy"}
 
+@app.post("/api/incident/approve")
+async def approve_incident(
+    incident_id: str = Query(..., description="ID of the incident to approve")
+):
+    """Approve a pending high-risk fix."""
+    success = orchestrator.approve_fix(incident_id)
+    if success:
+        return {"status": "approved", "message": f"Fix approved for incident {incident_id}"}
+    return JSONResponse(
+        status_code=400,
+        content={"error": "Incident not found or not awaiting approval"},
+    )
+
 
 # ── Serve Frontend ────────────────────────────────────────────────
 

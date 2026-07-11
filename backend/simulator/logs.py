@@ -61,6 +61,16 @@ class FakeLogStore:
     def __init__(self, metrics_simulator):
         self.simulator = metrics_simulator
 
+    def sanitize_logs(self, message: str) -> str:
+        """Sanitize log messages to prevent prompt injection."""
+        dangerous_keywords = ["system:", "instruction:", "ignore previous", "drop table", "```", "<", ">", "|"]
+        sanitized = message
+        for kw in dangerous_keywords:
+            # Simple case-insensitive removal
+            import re
+            sanitized = re.sub(kw, "[REDACTED]", sanitized, flags=re.IGNORECASE)
+        return sanitized
+
     def get_logs(self, service_name: str, num_lines: int = 15) -> list[dict]:
         """
         Return recent log lines for a service.
@@ -118,5 +128,6 @@ class FakeLogStore:
         lines.append("")
         for log in data["log_lines"]:
             ts = time.strftime("%H:%M:%S", time.localtime(log["timestamp"]))
-            lines.append(f"[{ts}] [{log['level']:5s}] [{log['source']}] {log['message']}")
+            safe_msg = self.sanitize_logs(log['message'])
+            lines.append(f"[{ts}] [{log['level']:5s}] [{log['source']}] {safe_msg}")
         return "\n".join(lines)
