@@ -66,9 +66,9 @@ class FakeLogStore:
         dangerous_keywords = ["system:", "instruction:", "ignore previous", "drop table", "```", "<", ">", "|"]
         sanitized = message
         for kw in dangerous_keywords:
-            # Simple case-insensitive removal
+            # Escape the keyword so special regex chars like '|' are treated literally
             import re
-            sanitized = re.sub(kw, "[REDACTED]", sanitized, flags=re.IGNORECASE)
+            sanitized = re.sub(re.escape(kw), "[REDACTED]", sanitized, flags=re.IGNORECASE)
         return sanitized
 
     def get_logs(self, service_name: str, num_lines: int = 15) -> list[dict]:
