@@ -235,7 +235,7 @@ class IncidentOrchestrator:
 
         except Exception as e:
             await self.emit(system_message(
-                f"Orchestrator error: {str(e)}. Escalating.",
+                f"Orchestrator error: {type(e).__name__} - {str(e)}. Escalating.",
                 incident.id if incident else None,
             ))
             if incident:
@@ -410,13 +410,16 @@ class IncidentOrchestrator:
             return True
         else:
             incident.failed_fix_types.append(fix_proposal["fix_type"])
+            # Safely handle metrics if they are None (e.g. invalid fix type)
+            metrics = fix_result.get('metrics_after') or {"error_rate": "N/A", "latency_ms": "N/A"}
+            
             await self.emit(agent_thinking(
                 incident.id, AgentRole.EXECUTOR.value,
                 f"Verification FAILED: {fix_result['reason']}. "
-                f"Metrics still elevated: error_rate={fix_result['metrics_after']['error_rate']}%, "
-                f"latency={fix_result['metrics_after']['latency_ms']}ms.",
+                f"Metrics still elevated: error_rate={metrics.get('error_rate', 'N/A')}%, "
+                f"latency={metrics.get('latency_ms', 'N/A')}ms.",
             ))
-            await self.emit(fix_verified(incident.id, False, fix_result["metrics_after"]))
+            await self.emit(fix_verified(incident.id, False, metrics))
             await self.emit(agent_result(incident.id, AgentRole.EXECUTOR.value, full_result))
             return False
 
