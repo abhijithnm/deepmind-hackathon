@@ -11,6 +11,7 @@ import os
 import asyncio
 import time
 import json
+import google.generativeai as genai
 from typing import Optional, AsyncGenerator
 
 # Whether to use real Managed Agent API calls
@@ -27,8 +28,11 @@ class AgentClient:
 
     def __init__(self):
         self.api_key = os.environ.get("GEMINI_API_KEY", "")
-        if USE_REAL_AGENTS and not self.api_key:
-            raise ValueError("GEMINI_API_KEY required when USE_REAL_AGENTS=true")
+        if USE_REAL_AGENTS:
+            if not self.api_key:
+                raise ValueError("GEMINI_API_KEY required when USE_REAL_AGENTS=true")
+            genai.configure(api_key=self.api_key)
+            self.model = genai.GenerativeModel('gemini-flash-latest', generation_config={"response_mime_type": "application/json"})
 
     async def run_diagnoser(
         self,
@@ -357,24 +361,124 @@ class AgentClient:
 
     async def _run_real_diagnoser(self, service_name, anomaly, logs_summary, deploy_summary, on_thinking):
         """Call Managed Agent / Interactions API for diagnosis."""
-        # TODO: Wire up real Interactions API call
-        # For now, fall through to stub
         if on_thinking:
-            await on_thinking("Connecting to Managed Agent API...")
-        return await self._stub_diagnoser(
-            service_name, anomaly, logs_summary, deploy_summary, on_thinking
-        )
+            await on_thinking("Connecting to Managed Agent API (Gemini)...")
+            
+        prompt = f"""
+        You are a highly skilled Site Reliability Engineer Diagnoser.
+        Your job is to determine the root cause of an incident affecting {service_name}.
+        
+        Anomaly Data:
+        {json.dumps(anomaly)}
+        
+        Recent Logs:
+        {logs_summary}
+        
+        Recent Deploys:
+        {deploy_summary}
+        
+        Return ONLY a JSON object matching this schema exactly:
+        {{
+            "summary": "Short 1 sentence summary",
+            "root_cause": "Detailed explanation of what broke and why",
+            "evidence": ["Point 1", "Point 2"],
+            "confidence": "high",
+            "recommended_fix_type": "migration_script | restart | scale_up | rollback | clear_cache",
+            "recommended_fix_details": "Exact details of the fix to run"
+        }}
+        """
+        
+        if on_thinking:
+            await on_thinking("Analyzing logs and deploy history...")
+            
+        # Use asyncio.to_thread since genai.generate_content is synchronous
+        response = await asyncio.to_thread(self.model.generate_content, prompt)
+        
+        try:
+            diagnosis = json.loads(response.text)
+            if on_thinking:
+                await on_thinking(f"Root cause identified: {diagnosis.get('summary')}")
+            return diagnosis
+        except Exception as e:
+            if on_thinking:
+                await on_thinking(f"Failed to parse LLM response: {e}")
+            return await self._stub_diagnoser(service_name, anomaly, logs_summary, deploy_summary, on_thinking)
 
     async def _run_real_remediator(self, service_name, diagnosis, failed_fixes, on_thinking):
         """Call Managed Agent / Interactions API for fix proposal."""
-        # TODO: Wire up real Interactions API call
         if on_thinking:
-            await on_thinking("Connecting to Managed Agent API...")
-        return await self._stub_remediator(service_name, diagnosis, failed_fixes, on_thinking)
+            await on_thinking("Connecting to Managed Agent API (Gemini)...")
+            
+        prompt = f"""
+        You are an SRE Remediator Agent.
+        Your job is to propose a fix for {service_name} based on the Diagnoser's findings.
+        
+        Diagnosis:
+        {json.dumps(diagnosis)}
+        
+        Previously Failed Fixes (DO NOT propose these again):
+        {json.dumps(failed_fixes or [])}
+        
+        Return ONLY a JSON object matching this schema exactly:
+        {{
+            "fix_type": "migration_script | restart | scale_up | rollback | clear_cache",
+            "rationale": "Why this fix will resolve the root cause",
+            "fix_details": "Detailed instructions/commands for the Executor",
+            "risk_assessment": "Low risk | Medium risk | High risk - reason",
+            "confidence": "high | medium | low"
+        }}
+        """
+        
+        if on_thinking:
+            await on_thinking("Generating fix proposal...")
+            
+        response = await asyncio.to_thread(self.model.generate_content, prompt)
+        
+        try:
+            proposal = json.loads(response.text)
+            if on_thinking:
+                await on_thinking(f"Proposing fix: {proposal.get('fix_type')}")
+            return proposal
+        except Exception as e:
+            return await self._stub_remediator(service_name, diagnosis, failed_fixes, on_thinking)
 
     async def _run_real_executor(self, service_name, fix_proposal, diagnosis, on_thinking):
         """Call Managed Agent / Interactions API for fix execution."""
-        # TODO: Wire up real Interactions API call
         if on_thinking:
-            await on_thinking("Connecting to Managed Agent API...")
-        return await self._stub_executor(service_name, fix_proposal, diagnosis, on_thinking)
+            await on_thinking("Connecting to Managed Agent API (Gemini)...")
+            
+        prompt = f"""
+        You are an SRE Executor Agent.
+        Your job is to review a fix proposal for safety before applying it to {service_name}.
+        
+        Diagnosis:
+        {json.dumps(diagnosis)}
+        
+        Proposed Fix:
+        {json.dumps(fix_proposal)}
+        
+        Review the fix for safety. Ensure it aligns with the diagnosis and won't cause catastrophic damage.
+        
+        Return ONLY a JSON object matching this schema exactly:
+        {{
+            "safety_review": "PASS or FAIL - reason",
+            "fix_applied": "{fix_proposal.get('fix_type', '')}",
+            "fix_details": "Echo details",
+            "verdict_pending": true
+        }}
+        """
+        
+        if on_thinking:
+            await on_thinking("Performing safety review of proposed fix...")
+            
+        response = await asyncio.to_thread(self.model.generate_content, prompt)
+        
+        try:
+            review = json.loads(response.text)
+            if on_thinking:
+                await on_thinking(f"Safety review result: {review.get('safety_review')}")
+            # Ensure verdict_pending is True so orchestrator handles verification
+            review['verdict_pending'] = True
+            return review
+        except Exception as e:
+            return await self._stub_executor(service_name, fix_proposal, diagnosis, on_thinking)
