@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="description" content="Incident Response Orchestrator — Multi-agent autonomous incident response system powered by Google Managed Agents">
+    <title>Incident Response Orchestrator</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+    <!-- ── Header ──────────────────────────────────────────────── -->
+    <header class="app-header">
+        <div class="header-left">
+            <div class="logo">
+                <svg class="logo-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+                    <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                    <path d="M12 8v4M12 16h.01"/>
+                </svg>
+                <h1>Incident Response Orchestrator</h1>
+            </div>
+            <span class="badge">Multi-Agent System</span>
+        </div>
+        <div class="header-right">
+            <div class="connection-status" id="connectionStatus">
+                <span class="status-dot"></span>
+                <span class="status-text">Connecting...</span>
+            </div>
+            <button class="btn btn-ghost" id="resetBtn" aria-label="Reset all services">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16" aria-hidden="true">
+                    <path d="M1 4v6h6M23 20v-6h-6"/>
+                    <path d="M20.49 9A9 9 0 0 0 5.64 5.64L1 10m22 4l-4.64 4.36A9 9 0 0 1 3.51 15"/>
+                </svg>
+                Reset
+            </button>
+        </div>
+    </header>
+
+    <main class="app-main">
+        <!-- ── Left Panel: Services + Controls ─────────────────── -->
+        <section class="panel panel-left" aria-label="Service Health">
+            <div class="panel-header">
+                <h2>Service Health</h2>
+                <span class="panel-subtitle" id="servicesSubtitle">All systems operational</span>
+            </div>
+
+            <div class="services-grid" id="servicesGrid">
+                <!-- Populated by JS -->
+            </div>
+
+            <div class="disruption-controls">
+                <h3>Simulate Disruption</h3>
+                <div class="control-group">
+                    <label for="targetService" class="control-label">Target Service</label>
+                    <select id="targetService" class="select-input" aria-label="Select target service">
+                        <option value="payment-processor">payment-processor</option>
+                        <option value="auth-service">auth-service</option>
+                        <option value="inventory-service">inventory-service</option>
+                    </select>
+                </div>
+                <div class="disruption-buttons">
+                    <button class="btn btn-danger" id="btnBadDeploy" data-disruption="bad_deploy">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16" aria-hidden="true">
+                            <path d="M10.29 3.86L1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/>
+                            <line x1="12" y1="9" x2="12" y2="13"/><line x1="12" y1="17" x2="12.01" y2="17"/>
+                        </svg>
+                        Bad Deploy
+                    </button>
+                    <button class="btn btn-warning" id="btnResourceExhaustion" data-disruption="resource_exhaustion">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16" aria-hidden="true">
+                            <rect x="1" y="4" width="22" height="16" rx="2" ry="2"/>
+                            <line x1="1" y1="10" x2="23" y2="10"/>
+                        </svg>
+                        Resource Exhaustion
+                    </button>
+                    <button class="btn btn-critical" id="btnUnrecoverable" data-disruption="unrecoverable">
+                        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16" aria-hidden="true">
+                            <circle cx="12" cy="12" r="10"/><line x1="15" y1="9" x2="9" y2="15"/>
+                            <line x1="9" y1="9" x2="15" y2="15"/>
+                        </svg>
+                        Unrecoverable
+                    </button>
+                </div>
+            </div>
+
+            <!-- ── Incident Status ──────────────────────────────── -->
+            <div class="incident-status" id="incidentStatus" style="display: none;">
+                <h3>Active Incident</h3>
+                <div class="incident-card" id="incidentCard">
+                    <!-- Populated by JS -->
+                </div>
+            </div>
+        </section>
+
+        <!-- ── Center Panel: Agent Activity ────────────────────── -->
+        <section class="panel panel-center" aria-label="Agent Activity">
+            <div class="panel-header">
+                <h2>Agent Activity</h2>
+                <div class="agent-legend">
+                    <span class="legend-item legend-diagnoser">Diagnoser</span>
+                    <span class="legend-item legend-remediator">Remediator</span>
+                    <span class="legend-item legend-executor">Executor</span>
+                    <span class="legend-item legend-orchestrator">System</span>
+                </div>
+            </div>
+
+            <div class="activity-log" id="activityLog" role="log" aria-live="polite" aria-label="Live agent activity log">
+                <div class="empty-state" id="emptyState">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="48" height="48" aria-hidden="true">
+                        <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+                    </svg>
+                    <p>Waiting for incident...</p>
+                    <p class="empty-sub">Trigger a disruption to see agents collaborate in real-time</p>
+                </div>
+            </div>
+        </section>
+
+        <!-- ── Right Panel: Handoff + Post-Mortem ──────────────── -->
+        <section class="panel panel-right" aria-label="Handoff and Results">
+            <div class="panel-header">
+                <h2>Handoff Inspector</h2>
+            </div>
+
+            <div class="handoff-container" id="handoffContainer">
+                <div class="empty-state" id="handoffEmpty">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="40" height="40" aria-hidden="true">
+                        <polyline points="15 14 20 9 15 4"/>
+                        <path d="M4 20v-7a4 4 0 0 1 4-4h12"/>
+                    </svg>
+                    <p>Agent handoffs will appear here</p>
+                    <p class="empty-sub">Watch structured data flow between agents</p>
+                </div>
+            </div>
+
+            <!-- Post-Mortem / Escalation -->
+            <div class="result-panel" id="resultPanel" style="display: none;">
+                <div id="resultContent">
+                    <!-- Populated by JS -->
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <script src="app.js"></script>
+</body>
+</html>
