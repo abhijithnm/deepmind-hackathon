@@ -11,11 +11,15 @@ import os
 import asyncio
 import time
 import json
+import httpx
 import google.generativeai as genai
 from typing import Optional, AsyncGenerator
 
 # Whether to use real Managed Agent API calls
 USE_REAL_AGENTS = os.environ.get("USE_REAL_AGENTS", "false").lower() == "true"
+USE_OLLAMA = os.environ.get("USE_OLLAMA", "false").lower() == "true"
+OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "gemma4")
+OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://localhost:11434")
 
 
 class AgentClient:
@@ -28,11 +32,27 @@ class AgentClient:
 
     def __init__(self):
         self.api_key = os.environ.get("GEMINI_API_KEY", "")
-        if USE_REAL_AGENTS:
+        if USE_REAL_AGENTS and not USE_OLLAMA:
             if not self.api_key:
-                raise ValueError("GEMINI_API_KEY required when USE_REAL_AGENTS=true")
+                raise ValueError("GEMINI_API_KEY required when USE_REAL_AGENTS=true and USE_OLLAMA=false")
             genai.configure(api_key=self.api_key)
             self.model = genai.GenerativeModel('gemini-flash-latest', generation_config={"response_mime_type": "application/json"})
+            
+    async def _call_ollama(self, prompt: str) -> str:
+        """Call local Ollama API."""
+        async with httpx.AsyncClient() as client:
+            response = await client.post(
+                f"{OLLAMA_URL}/api/generate",
+                json={
+                    "model": OLLAMA_MODEL,
+                    "prompt": prompt,
+                    "stream": False,
+                    "format": "json"
+                },
+                timeout=300.0
+            )
+            response.raise_for_status()
+            return response.json()["response"]
 
     async def run_diagnoser(
         self,
@@ -391,11 +411,18 @@ class AgentClient:
         if on_thinking:
             await on_thinking("Analyzing logs and deploy history...")
             
+        if on_thinking:
+            await on_thinking(f"Connecting to {'Ollama (' + OLLAMA_MODEL + ')' if USE_OLLAMA else 'Managed Agent API (Gemini)'}...")
+            
         # Use asyncio.to_thread since genai.generate_content is synchronous
-        response = await asyncio.to_thread(self.model.generate_content, prompt)
+        if USE_OLLAMA:
+            response_text = await self._call_ollama(prompt)
+        else:
+            response = await asyncio.to_thread(self.model.generate_content, prompt)
+            response_text = response.text
         
         try:
-            diagnosis = json.loads(response.text)
+            diagnosis = json.loads(response_text)
             if on_thinking:
                 await on_thinking(f"Root cause identified: {diagnosis.get('summary')}")
             return diagnosis
@@ -432,10 +459,17 @@ class AgentClient:
         if on_thinking:
             await on_thinking("Generating fix proposal...")
             
-        response = await asyncio.to_thread(self.model.generate_content, prompt)
+        if on_thinking:
+            await on_thinking(f"Connecting to {'Ollama (' + OLLAMA_MODEL + ')' if USE_OLLAMA else 'Managed Agent API (Gemini)'}...")
+            
+        if USE_OLLAMA:
+            response_text = await self._call_ollama(prompt)
+        else:
+            response = await asyncio.to_thread(self.model.generate_content, prompt)
+            response_text = response.text
         
         try:
-            proposal = json.loads(response.text)
+            proposal = json.loads(response_text)
             if on_thinking:
                 await on_thinking(f"Proposing fix: {proposal.get('fix_type')}")
             return proposal
@@ -471,10 +505,17 @@ class AgentClient:
         if on_thinking:
             await on_thinking("Performing safety review of proposed fix...")
             
-        response = await asyncio.to_thread(self.model.generate_content, prompt)
+        if on_thinking:
+            await on_thinking(f"Connecting to {'Ollama (' + OLLAMA_MODEL + ')' if USE_OLLAMA else 'Managed Agent API (Gemini)'}...")
+            
+        if USE_OLLAMA:
+            response_text = await self._call_ollama(prompt)
+        else:
+            response = await asyncio.to_thread(self.model.generate_content, prompt)
+            response_text = response.text
         
         try:
-            review = json.loads(response.text)
+            review = json.loads(response_text)
             if on_thinking:
                 await on_thinking(f"Safety review result: {review.get('safety_review')}")
             # Ensure verdict_pending is True so orchestrator handles verification
